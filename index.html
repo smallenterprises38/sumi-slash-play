@@ -16,7 +16,7 @@ html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;backgrou
 #c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:2px solid var(--seal);outline-offset:2px}
-.screen{position:absolute;inset:0;display:flex;flex-direction:column;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-top:max(14px,env(safe-area-inset-top,0px));padding-bottom:max(14px,env(safe-area-inset-bottom,0px))}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-top:max(14px,env(safe-area-inset-top,0px),var(--sat-native,0px));padding-bottom:max(14px,env(safe-area-inset-bottom,0px))}
 
 /* title */
 #title{justify-content:flex-end;pointer-events:none}
@@ -77,7 +77,7 @@ button:focus-visible{outline:2px solid var(--seal);outline-offset:2px}
 .swatch{display:inline-block;width:20px;height:6px;margin-right:6px;vertical-align:middle}
 
 /* in-play labels */
-#hud{position:absolute;top:0;left:0;right:0;min-height:64px;height:auto;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding-top:max(4px,env(safe-area-inset-top,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));color:var(--ui);pointer-events:none}
+#hud{position:absolute;top:0;left:0;right:0;min-height:64px;height:auto;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding-top:max(4px,env(safe-area-inset-top,0px),var(--sat-native,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));color:var(--ui);pointer-events:none}
 #hud button{pointer-events:auto;width:44px;height:44px;margin-inline:-10px;display:flex;align-items:center;justify-content:center}
 #hud button.skip{width:auto;min-width:56px;padding:0 10px;margin-inline:-6px;font:700 calc(15px*var(--ts,1))/1 var(--body);text-decoration:underline;text-underline-offset:3px}
 #hud button.skip[hidden]{display:none}
@@ -131,7 +131,7 @@ button:focus-visible{outline:2px solid var(--seal);outline-offset:2px}
 #day .dgo button{width:100%;min-height:50px;font:400 calc(19px*var(--ts,1))/1 var(--display);background:var(--seal);color:#fff5e4}
 #safeProbe{position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;visibility:hidden}
 #satProbe,#sabProbe{display:block;width:0}
-#satProbe{height:env(safe-area-inset-top,0px)}
+#satProbe{height:max(env(safe-area-inset-top,0px),var(--sat-native,0px))}
 #sabProbe{height:env(safe-area-inset-bottom,0px)}
 #res,#dead{bottom:env(safe-area-inset-bottom,0px);padding-bottom:16px;max-height:calc(100dvh - env(safe-area-inset-bottom,0px));animation:none;box-sizing:border-box;overflow:auto}
 @media (prefers-reduced-motion:reduce){.card,.seal.on i,#banner.on{animation-duration:.01s}}
@@ -2044,7 +2044,7 @@ const Snd=(()=>{
     get ready(){return !!ac},
     set(v){on=v;if(ac)master.gain.setTargetAtTime(v?.85:0,ac.currentTime,.02)},
     get on(){return on},
-    brush(v){if(!ac)return;const t=ac.currentTime;bG.gain.setTargetAtTime(on?Math.min(.17,v*.2):0,t,.02);bF.frequency.setTargetAtTime(1700+v*2600,t,.04)},
+    brush(v){if(!ac||!bG||!isFinite(v))return;const t=ac.currentTime;bG.gain.setTargetAtTime(on?Math.min(.17,v*.2):0,t,.02);bF.frequency.setTargetAtTime(1700+v*2600,t,.04)},
     shing(){if(!ok())return;const t=ac.currentTime;const f=nz(t,.5,'highpass',5200,1,.36,true);f.frequency.exponentialRampToValueAtTime(9000,t+.2);tone(t,5100,3600,.34,'triangle',.05,true);tone(t,7600,5200,.22,'sine',.035,true)},
     tick(i){if(!ok())return;const t=ac.currentTime;nz(t,.08,'bandpass',3400+i*340,7,.34,false);tone(t,900+i*150,420,.07,'square',.03,false)},
     clack(){if(!ok())return;const t=ac.currentTime;tone(t,2100,900,.05,'square',.2,true);nz(t,.05,'bandpass',4200,5,.3,true)},
@@ -2712,6 +2712,20 @@ function nativeChrome(){
   if(!isNative())return;
   try{const SB=capPlug('StatusBar');if(SB){SB.setOverlaysWebView({overlay:true}).catch(()=>{});SB.setStyle({style:'DARK'}).catch(()=>{})}}catch(e){}
   try{const Sp=capPlug('SplashScreen');if(Sp&&Sp.hide)Sp.hide().catch(()=>{})}catch(e){}
+  nativeSat();
+}
+/* native shell only: if the web view reports no top safe-area inset (or reports it late), the HUD and the ink bar would
+   sit under the status bar and the Dynamic Island. --sat-native floors the top inset (the #hud and .screen padding and
+   #satProbe, so INSETS.t and inkBarY follow) at the real status-bar height from StatusBar.getInfo(), and never below
+   59 px on an iPhone of Dynamic Island height (44 on a notch iPhone, 20 otherwise). Unset on the web and in Safari. */
+let SAT_NATIVE=0;
+function satFloor(){const a=Math.min(screen.width,screen.height),b=Math.max(screen.width,screen.height);return a<=440?(b>=852?59:b>=812?44:20):20}
+function setSat(h){const v=Math.round(Math.max(satFloor(),+h||0));if(v===SAT_NATIVE)return;SAT_NATIVE=v;
+  document.documentElement.style.setProperty('--sat-native',v+'px');if(bakedOnce)resize()}
+function nativeSat(){
+  if(!isNative())return;
+  if(!SAT_NATIVE)setSat(0);
+  try{const SB=capPlug('StatusBar');if(SB&&SB.getInfo)SB.getInfo().then(i=>setSat(i&&i.height)).catch(()=>{})}catch(e){}
 }
 /* the one haptics hook: light (cut), heavy (final cut), double (fail), tick (ink low).
    On the web it uses navigator.vibrate where present; in the native shell the Capacitor Haptics plugin takes over. */
@@ -2737,7 +2751,7 @@ const $=id=>document.getElementById(id);
 const app=$('app'),cv=$('c'),ctx=cv.getContext('2d');
 let VW=400,VH=700,DPR=1,SC=1,OX=0,OY=0;
 let TH=THEMES[0],PAL=null,mode='title',P=null,now=0,lastTs=0;
-let bg=null,stain=null,sg=null,live=null,lg=null,inkBar=null,bakedOnce=false;
+let bg=null,stain=null,sg=null,live=null,lg=null,bakedOnce=false;
 /* the Black Brush's stroke: drawing-only state (his path, timing and collision live in r.riv and are untouched) */
 let rivC=null,rg=null;const RIV={room:null,c:null,n:0,q:null},RIV_TAIL=6,RIV_INK='#120d0a',RIV_RIM='#d9cfb6';
 let refC=null,rfg=null,wetC=null,wtg=null;const REF={n:0,k:0,c:null},WETB={n:0,ready:0},REF_TAIL=6;
@@ -2797,11 +2811,6 @@ function setTheme(th){
   TH=th;PAL=palOf(th);
   const s=document.documentElement.style;s.setProperty('--ui',th.ui);s.setProperty('--paper-now',th.paper);
   document.documentElement.style.background=th.paper;document.body.style.background=th.paper;
-  bakeInkBar();
-}
-function bakeInkBar(){
-  const K=2;inkBar=reuseCanvas(inkBar,300*K,14*K);const g=inkBar.getContext('2d');g.scale(K,K);
-  brushOn(g,[[2,7],[150,7.4],[298,6.6]],11,{c:TH.ui,dry:.12,tin:.01,tout:.02,rnd:mulberry(4)});
 }
 function hudBottom(){
   readInsets();
@@ -2816,7 +2825,7 @@ function playTop(){
   if(mode==='play'&&P&&$('hud')&&!$('hud').hidden)return hudBottom();
   return 60+Math.max(4,INSETS.t);
 }
-let PLAY_TOP=64;
+let PLAY_TOP=64,RES_T=-1,RES_B=-1;
 /* canvas resolution cap: 2 by default; the frame watchdog can step it down to 1.5 (drawing only, never the rules) */
 let DPR_CAP=2;
 /* adaptive resolution (drawing only; the world, the solver and live strokes use CSS-pixel coordinates and never see DPR).
@@ -2837,8 +2846,9 @@ function maybeDropDpr(){if(framesP95()<=DPR_JANK)return;const next=DPR_STEPS[dpr
   if(next==null||next>=Math.min(window.devicePixelRatio||1,DPR_CAP))return;dprStep++;DPR_CAP=next;FRAME_IV.length=0;dprPending=1}
 function applyPendingDpr(){if(!dprPending)return;dprPending=0;const r=P.room;P.room=null;resize();P.room=r}
 function resize(){
-  const prevT=INSETS.t,prevB=INSETS.b,prevTop=PLAY_TOP;
-  readInsets();
+  if(SAT_NATIVE&&!resize.sat){resize.sat=1;setTimeout(()=>{resize.sat=0;nativeSat()},250)}
+  const prevT=RES_T,prevB=RES_B,prevTop=PLAY_TOP;
+  readInsets();RES_T=INSETS.t;RES_B=INSETS.b;
   const r=app.getBoundingClientRect(),nw=Math.max(260,r.width),nh=Math.max(380,r.height),nd=Math.min(window.devicePixelRatio||1,DPR_CAP);
   const bot=Math.max(34,24+INSETS.b),top=playTop();
   if(nw===VW&&nh===VH&&nd===DPR&&bakedOnce&&prevT===INSETS.t&&prevB===INSETS.b&&top===prevTop){fitEndCards();return}
@@ -3793,14 +3803,17 @@ function inkBarY(){
   return y;
 }
 function drawInk(){
+  /* The bar is plain fills on the main canvas, redrawn from P.used every frame of a stroke: no cached sprite, no clip, no
+     leftover canvas state. The fill is the ink left after the path drawn so far; the red mark is the thrift line. */
   const g=ctx,w=Math.min(VW-112,300),x=(VW-w)/2,y=inkBarY(),left=clamp(1-P.used/P.ink,0,1);
   const par=clamp(1-P.par/P.ink,0,1);
-  g.setTransform(DPR,0,0,DPR,0,0);
+  g.save();g.setTransform(DPR,0,0,DPR,0,0);g.globalCompositeOperation='source-over';g.globalAlpha=1;
   g.globalAlpha=.2;g.fillStyle=TH.ui;g.fillRect(x,y+3,w,5);g.globalAlpha=1;
-  g.save();g.beginPath();g.rect(x,y-2,w*left,16);g.clip();g.drawImage(inkBar,x,y-2,w,14);g.restore();
+  const fw=Math.round(w*left*DPR)/DPR;
+  if(fw>0){g.fillStyle=TH.ui;g.fillRect(x,y+1,fw,9)}
   /* the thrift seal holds while the bar stays right of this mark */
   g.fillStyle=TH.key==='d'?TH.paper:TH.red;g.fillRect(x+w*par-1.5,y-3,3,16);
-  g.setTransform(1,0,0,1,0,0);
+  g.restore();
 }
 
 /* ===== MENUS ===== */
@@ -4556,10 +4569,16 @@ $('tI').onclick=()=>{armTab='ink';armPick=null;Snd.ui();renderArm()};
 $('tF').onclick=()=>{armTab='fx';armPick=null;Snd.ui();renderArm()};
 let rafOn=false;
 function frame(ts){
+  /* a second loop (the frame held while the app was in the background, plus the one armed on return) gets the same
+     timestamp: it ends here, so one loop runs and no frame steps with dt 0 */
+  if(lastTs&&ts<=lastTs)return;
   if(document.hidden){rafOn=false;return}
   requestAnimationFrame(frame);rafOn=true;
   const iv=lastTs?ts-lastTs:0;const dt=Math.min(.05,(ts-lastTs)/1000||0);lastTs=ts;now+=dt;
-  if(mode==='play'&&P&&P.room){update(dt);if(P&&P.room&&mode==='play'){render();noteFrame(iv)}}
+  if(mode==='play'&&P&&P.room){update(dt);if(P&&P.room&&mode==='play'){render();noteFrame(iv);
+    /* a safe-area inset that changed without a resize event (render's inkBarY re-reads it every frame): re-lay the page so
+       PLAY_TOP and the HUD follow, once no stroke is being drawn */
+    if((INSETS.t!==RES_T||INSETS.b!==RES_B)&&P.st!=='draw')resize()}}
   else{drawTitle(dt);if(mode==='title')Snd.music(true)}
 }
 function armFrame(){if(rafOn||document.hidden)return;rafOn=true;lastTs=0;requestAnimationFrame(frame)}
